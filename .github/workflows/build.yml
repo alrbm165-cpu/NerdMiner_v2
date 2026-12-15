@@ -3,21 +3,41 @@ on: [workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mem: [dio_qspi, qio_qspi, dio_opi]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.platformio/.cache
-          key: ${{ runner.os }}-pio
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: pip install --upgrade platformio
+      - name: Set flash/PSRAM mode for this variant
+        env:
+          MEM: ${{ matrix.mem }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          mem = os.environ["MEM"]
+          p = "platformio.ini"
+          s = open(p, encoding="utf-8", newline="").read()
+          m = re.search(r"^\[env:ESP32-S3-devKitv1\][ \t]*\r?$", s, re.M)
+          assert m, "env not found"
+          start = m.start()
+          n = re.search(r"^\[env:", s[m.end():], re.M)
+          end = m.end() + n.start() if n else len(s)
+          sec = s[start:end]
+          sec, c = re.subn(r"^board_build\.arduino\.memory_type[ \t]*=.*$", "board_build.arduino.memory_type = " + mem, sec, flags=re.M)
+          assert c == 1, "memory_type line not found"
+          if mem.endswith("_qspi"):
+              sec = re.sub(r"^[ \t]*-D BOARD_HAS_PSRAM[ \t]*\r?\n", "", sec, flags=re.M)
+          open(p, "w", encoding="utf-8", newline="").write(s[:start] + sec + s[end:])
+          PY
+          sed -n '/^\[env:ESP32-S3-devKitv1\]/,/^lib_deps/p' platformio.ini
       - run: pio run -e ESP32-S3-devKitv1
       - uses: actions/upload-artifact@v4
         with:
-          name: firmware
+          name: firmware-${{ matrix.mem }}
           path: firmware/
           if-no-files-found: error
