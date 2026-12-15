@@ -1,0 +1,23 @@
+name: build
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: ${{ runner.os }}-pio
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+      - run: pip install --upgrade platformio
+      - run: pio run -e ESP32-S3-devKitv1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware/
+          if-no-files-found: error
